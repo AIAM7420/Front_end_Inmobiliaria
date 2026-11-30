@@ -8,3 +8,26 @@ test('pagination preserves interpreted bounds and zero while excluding nullable 
   expect(chatbotCriteria({ ...result, estado: 'ACLARACION' })).toEqual({});
   expect(chatbotCriteria()).toEqual({});
 });
+
+test('passes the same location, range and amenities to the paginated search', () => {
+  const criterios = {
+    ...result.criterios,
+    sector: 'NORTE' as const,
+    codigo_postal: '37100',
+    precio_min: '1800000.00',
+    precio_max: '2200000.00',
+    habitaciones_min: 3,
+    amenidad_ids: ['7'],
+  };
+  expect(chatbotCriteria({ ...result, criterios })).toEqual({
+    tipo_id: '1',
+    sector: 'NORTE',
+    codigo_postal: '37100',
+    precio_min: '1800000.00',
+    precio_max: '2200000.00',
+    moneda: 'MXN',
+    habitaciones_min: 3,
+    amenidad_ids: ['7'],
+  });
+  expect(chatbotCriteria({ ...result, criterios, estado: 'SIN_RESULTADOS' })).toEqual({});
+});

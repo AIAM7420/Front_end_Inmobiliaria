@@ -164,6 +164,7 @@ export type Sector = 'NORTE' | 'SUR' | 'ESTE' | 'OESTE';
 
 export interface CriteriosBusqueda {
   sector?: Sector;
+  codigo_postal?: string;
   tipo_id?: Id;
   operacion_id?: Id;
   zona_id?: Id;
@@ -181,6 +182,8 @@ export interface ChatbotSalida {
     tipo_id: Id | null;
     operacion_id: Id | null;
     zona_id: Id | null;
+    sector?: Sector | null;
+    codigo_postal?: string | null;
     precio_min: Money | null;
     precio_max: Money | null;
     moneda: string | null;
@@ -189,6 +192,7 @@ export interface ChatbotSalida {
     amenidad_ids: Id[];
   };
   aclaracion: string | null;
+  interpretacion?: string | null;
   resultados: PropiedadPublica[];
 }
 

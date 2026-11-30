@@ -199,6 +199,7 @@ export function MapTemplate(_props: MapTemplateProps) {
   const setIsViewingProfile = (show: boolean) => setProfileFor(show ? selectedPropertyId : null);
   const panelOpen = isSheetOpen || Boolean(selectedPropertyId);
   const [lastText, setLastText] = useState('');
+  const [searchDraft, setSearchDraft] = useState('');
 
 
   const types = useGetCatalog('tipos');
@@ -206,11 +207,17 @@ export function MapTemplate(_props: MapTemplateProps) {
   const criteria = globalFilters ?? {};
   const search = useSearchInfinite(criteria, searchMode === 'filters');
   const chatbot = useChatbotQuery();
-  const textSearch = useSearchInfinite(chatbotCriteria(chatbot.data), searchMode === 'text' && chatbot.data?.estado === 'RESULTADOS' && !chatbot.isPending);
-  const resultSearch = searchMode === 'text' ? textSearch : search;
-  const properties = searchMode === 'text' ? textSearch.data?.pages.flatMap(page => page.items) ?? chatbot.data?.resultados ?? [] : search.data?.pages.flatMap(page => page.items) ?? [];
-  const isLoading = searchMode === 'text' ? chatbot.isPending || textSearch.isLoading : search.isLoading || types.isLoading;
-  const isError = searchMode === 'text' ? chatbot.isError || textSearch.isError : search.isError || types.isError;
+  const textMode = searchMode === 'text';
+  const hasTextResults = textMode && chatbot.data?.estado === 'RESULTADOS' && !chatbot.isPending;
+  const textStatus = textMode ? chatbot.data?.aclaracion ?? chatbot.data?.interpretacion : undefined;
+  const needsClarification = textMode && chatbot.data?.estado === 'ACLARACION';
+  const textSearch = useSearchInfinite(chatbotCriteria(chatbot.data), hasTextResults);
+  const resultSearch = textMode ? textSearch : search;
+  const hasNextPage = (!textMode || hasTextResults) && resultSearch.hasNextPage;
+  const pages = !textMode || hasTextResults ? resultSearch.data?.pages : undefined;
+  const properties = pages?.flatMap(page => page.items) ?? (hasTextResults ? chatbot.data?.resultados : undefined) ?? [];
+  const isLoading = textMode ? chatbot.isPending || textSearch.isLoading : search.isLoading || types.isLoading;
+  const isError = textMode ? chatbot.isError || (hasTextResults && textSearch.isError) : search.isError || types.isError;
   const selected = properties.find((item) => item.id === selectedPropertyId);
   const mapboxToken: string | undefined = import.meta.env.VITE_MAPBOX_PUBLIC_TOKEN;
 
@@ -229,16 +236,19 @@ export function MapTemplate(_props: MapTemplateProps) {
   };
   const handleTextSearch = (texto: string) => {
     setSelectedPropertyId(null);
-    if (!texto.trim()) { setSearchMode('filters'); return; }
+    setSearchDraft(texto);
+    const query = texto.trim();
+    if (!query) { setSearchMode('filters'); return; }
     setSearchMode('text');
-    setLastText(texto);
-    chatbot.mutate(texto);
+    setLastText(query);
+    chatbot.mutate(query);
   };
   const hasCriteria = searchMode === 'text' || activeFilter !== null || Object.values(criteria).some(value => value !== undefined && value !== null && value !== '');
   const clearCriteria = () => {
     setGlobalFilters({});
     setGlobalSearchQuery('');
     setSearchMode('filters');
+    setSearchDraft('');
     setSelectedPropertyId(null);
   };
   const retry = () => {
@@ -266,7 +276,7 @@ export function MapTemplate(_props: MapTemplateProps) {
   const panelTitle = isViewingProfile ? 'Perfil del Asesor'
     : selectedPropertyId ? undefined
     : properties.length === 0 ? undefined
-    : `${properties.length}${resultSearch.hasNextPage ? '+' : ''} Coincidencia${properties.length === 1 ? '' : 's'}`;
+    : `${properties.length}${hasNextPage ? '+' : ''} Coincidencia${properties.length === 1 ? '' : 's'}`;
   const sheetContent = selectedPropertyId
     ? <div className="w-full h-full overflow-hidden flex flex-col"><PropertyDetailView propertyId={selectedPropertyId} preview={selected} layout="vertical" showAsesorProfile={isViewingProfile} onShowAsesorProfileChange={setIsViewingProfile} /></div>
     : <div className="grid gap-4 grid-cols-1">
@@ -277,12 +287,13 @@ export function MapTemplate(_props: MapTemplateProps) {
         {!isLoading && isError && <EmptyState compact icon={<CloudOff />} title="No pudimos cargar las propiedades"
           description="Hubo un problema al consultar el catálogo. Inténtalo de nuevo más tarde."
           actions={<Button icon={<RefreshCw className="w-4 h-4" />} onClick={retry}>Reintentar</Button>} />}
-        {!isLoading && !isError && properties.length === 0 && <EmptyState compact icon={<MapPinOff />}
+        {needsClarification && <p role="status" className="text-sm">{textStatus}</p>}
+        {!isLoading && !isError && !needsClarification && properties.length === 0 && <EmptyState compact icon={<MapPinOff />}
           title={hasCriteria ? 'Sin propiedades en esta búsqueda' : 'Aún no hay propiedades en el mapa'}
           description={hasCriteria ? 'Prueba con otra categoría, amplía el rango de precio o describe tu búsqueda con otras palabras.' : 'Cuando los asesores publiquen nuevas propiedades aparecerán aquí con su zona aproximada.'}
           actions={hasCriteria ? <Button variant="secondary" onClick={clearCriteria}>Limpiar filtros</Button> : undefined} />}
-        {resultSearch.hasNextPage && <Button variant="secondary" isLoading={resultSearch.isFetchingNextPage} onClick={() => void resultSearch.fetchNextPage()}>Cargar más propiedades</Button>}
-        {resultSearch.isFetchNextPageError && <p role="alert" className="text-inmo-danger text-sm">No pudimos consultar más resultados. Reintenta cargar la siguiente página.</p>}
+        {hasNextPage && <Button variant="secondary" isLoading={resultSearch.isFetchingNextPage} onClick={() => void resultSearch.fetchNextPage()}>Cargar más propiedades</Button>}
+        {hasNextPage && resultSearch.isFetchNextPageError && <p role="alert" className="text-inmo-danger text-sm">No pudimos consultar más resultados. Reintenta cargar la siguiente página.</p>}
       </div>;
 
   return <>
@@ -299,8 +310,8 @@ export function MapTemplate(_props: MapTemplateProps) {
         </div>
       ) : (
         <>
-          {!isLoading && properties.length === 0 && (
-            <div className="absolute top-24 md:top-40 left-1/2 -translate-x-1/2 z-20 pointer-events-auto bg-white/95 dark:bg-inmo-darkcard/95 backdrop-blur-xl px-4 py-2.5 rounded-2xl shadow-xl border border-gray-100 dark:border-white/10 flex items-center gap-3 animate-in fade-in zoom-in-95 max-w-[90vw]">
+          {!isLoading && !needsClarification && properties.length === 0 && (
+            <div className="absolute top-40 left-1/2 -translate-x-1/2 z-20 pointer-events-auto bg-white/95 dark:bg-inmo-darkcard/95 backdrop-blur-xl px-4 py-2.5 rounded-2xl shadow-xl border border-gray-100 dark:border-white/10 flex items-center gap-3 animate-in fade-in zoom-in-95 max-w-[90vw]">
               <MapPinOff className="w-4 h-4 text-inmo-accent shrink-0" />
               <div className="flex flex-col">
                 <span className="text-xs font-bold text-inmo-secondary dark:text-white font-montserrat">
@@ -352,9 +363,17 @@ export function MapTemplate(_props: MapTemplateProps) {
         />
       </div>
 
-      {searchMode === 'text' && chatbot.data?.aclaracion && (
+      <div className="pointer-events-auto" data-property-search>
+        <SearchBar
+          placeholder="Busca propiedades en León..."
+          value={searchDraft}
+          onChange={setSearchDraft}
+          onSubmit={handleTextSearch}
+        />
+      </div>
+      {textStatus && (
         <p role="status" className="bg-white/40 dark:bg-black/20 backdrop-blur-xl rounded-2xl p-3 font-inter text-xs text-gray-700 dark:text-gray-200 shadow-sm border border-white/50 dark:border-white/10 pointer-events-auto">
-          {chatbot.data.aclaracion}
+          {textStatus}
         </p>
       )}
     </div>
@@ -365,15 +384,17 @@ export function MapTemplate(_props: MapTemplateProps) {
         <div className="flex-1 relative" data-property-search>
           <SearchBar
             placeholder="Busca propiedades en León..."
+            value={searchDraft}
+            onChange={setSearchDraft}
             onSubmit={handleTextSearch}
             size="xl"
             glass
             className="w-full"
           />
-          {searchMode === 'text' && chatbot.data?.aclaracion && (
+          {textStatus && (
             <div className="absolute left-0 bottom-full mb-3 z-30 max-w-lg pointer-events-auto">
               <p role="status" className="bg-white/40 dark:bg-black/20 backdrop-blur-xl rounded-2xl p-3.5 font-inter text-xs text-gray-700 dark:text-gray-200 shadow-sm border border-white/50 dark:border-white/10">
-                {chatbot.data.aclaracion}
+                {textStatus}
               </p>
             </div>
           )}
@@ -398,7 +419,7 @@ export function MapTemplate(_props: MapTemplateProps) {
           panelOpen ? 'opacity-0 pointer-events-none' : ''
         }`}
       >
-        {isLoading ? 'Cargando coincidencias...' : `Ver ${properties.length}${resultSearch.hasNextPage ? '+' : ''} coincidencia${properties.length === 1 ? '' : 's'}`}
+        {isLoading ? 'Cargando coincidencias...' : `Ver ${properties.length}${hasNextPage ? '+' : ''} coincidencia${properties.length === 1 ? '' : 's'}`}
       </Button>
     </div>
 

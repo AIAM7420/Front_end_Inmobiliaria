@@ -44,6 +44,7 @@ export function SplitLandingTemplate() {
 
   useEffect(() => {
     if (globalSearchQuery.trim()) search(globalSearchQuery.trim());
+    setSearchDraft(globalSearchQuery);
   }, [globalSearchQuery, search]);
 
   useEffect(() => {
@@ -51,11 +52,15 @@ export function SplitLandingTemplate() {
   }, [globalFilters, globalSearchQuery]);
 
   const textMode = Boolean(globalSearchQuery.trim());
-  const textCatalog = useSearchQuery(chatbotCriteria(chatbot.data), { limit: 20, cursor }, textMode && chatbot.data?.estado === 'RESULTADOS' && !chatbot.isPending);
+  const hasTextResults = textMode && chatbot.data?.estado === 'RESULTADOS' && !chatbot.isPending;
+  const textStatus = textMode ? chatbot.data?.aclaracion ?? chatbot.data?.interpretacion : undefined;
+  const needsClarification = textMode && chatbot.data?.estado === 'ACLARACION';
+  const textCatalog = useSearchQuery(chatbotCriteria(chatbot.data), { limit: 20, cursor }, hasTextResults);
   const catalog = textMode ? textCatalog : hasFilters ? filteredCatalog : publicCatalog;
-  const properties = textMode ? catalog.data?.items ?? chatbot.data?.resultados ?? [] : catalog.data?.items ?? [];
+  const page = !textMode || hasTextResults ? catalog.data : undefined;
+  const properties = page?.items ?? (hasTextResults ? chatbot.data?.resultados : undefined) ?? [];
   const busy = (textMode ? chatbot.isPending || textCatalog.isLoading : catalog.isLoading);
-  const failed = textMode ? chatbot.isError || textCatalog.isError : catalog.isError;
+  const failed = textMode ? chatbot.isError || (hasTextResults && textCatalog.isError) : catalog.isError;
   const selected = properties.find(property => property.id === selectedId);
 
   const retry = () => { if (textMode && chatbot.isError) search(globalSearchQuery.trim()); else void catalog.refetch(); };
@@ -110,16 +115,16 @@ export function SplitLandingTemplate() {
       {failed && <EmptyState icon={<CloudOff />} title="No pudimos cargar las propiedades"
         description="Tuvimos un problema al conectar con el catálogo. Revisa tu conexión e inténtalo de nuevo más tarde."
         actions={<><Button icon={<RefreshCw className="w-4 h-4" />} onClick={retry}>Reintentar</Button><Button variant="secondary" icon={<MapPin className="w-4 h-4" />} onClick={() => navigate('/map')}>Ver mapa</Button></>} />}
-      {textMode && chatbot.data?.aclaracion && <p role="status">{chatbot.data.aclaracion}</p>}
+      {textStatus && <p role="status">{textStatus}</p>}
       {!failed && catalogCards}
-      {!busy && !failed && !properties.length && (textMode || hasFilters
+      {!busy && !failed && !needsClarification && !properties.length && (textMode || hasFilters
         ? <EmptyState icon={<SearchX />} title="Sin coincidencias"
             description={textMode ? <>No encontramos propiedades para «{globalSearchQuery.trim()}». Prueba con otras palabras, una zona distinta o un rango de precio más amplio.</> : 'Ninguna propiedad cumple con los filtros seleccionados. Ajusta los criterios o explora todo el catálogo.'}
             actions={<><Button onClick={clearSearch}>Limpiar búsqueda</Button><Button variant="secondary" icon={<MapPin className="w-4 h-4" />} onClick={() => navigate('/map')}>Explorar el mapa</Button></>} />
         : <EmptyState icon={<Ghost />} title="Aún no hay propiedades publicadas"
             description="Nuestros asesores están preparando nuevas opciones en León. Vuelve pronto para descubrir tu próximo hogar." />)}
-      {catalog.data?.next_cursor && <Button variant="secondary" onClick={() => setCursor(catalog.data?.next_cursor ?? undefined)}>Página siguiente</Button>}
-      {cursor && <Button variant="text" onClick={() => setCursor(undefined)}>Volver al inicio</Button>}
+      {page?.next_cursor && <Button variant="secondary" onClick={() => setCursor(page.next_cursor ?? undefined)}>Página siguiente</Button>}
+      {(!textMode || hasTextResults) && cursor && <Button variant="text" onClick={() => setCursor(undefined)}>Volver al inicio</Button>}
     </section>
   </main><Footer /></div>;
 

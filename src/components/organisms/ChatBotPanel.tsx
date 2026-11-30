@@ -19,6 +19,7 @@ interface Message {
   id: string;
   text: string;
   sender: 'bot' | 'user';
+  query?: string;
 }
 
 const SHORT_GREETINGS = [
@@ -43,6 +44,7 @@ export const ChatbotPanel: React.FC<ChatbotPanelProps> = ({ onClose, hideCloseBu
   const chatbot = useChatbotQuery();
   const publicCatalog = useGetProperties({ limit: 1 });
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const hasStarted = messages.length > 1 || isTyping;
 
@@ -68,9 +70,10 @@ export const ChatbotPanel: React.FC<ChatbotPanelProps> = ({ onClose, hideCloseBu
       const reply = result.estado === 'ACLARACION'
         ? result.aclaracion ?? 'Cuéntame qué tipo de propiedad buscas en León.'
         : result.estado === 'SIN_RESULTADOS'
-          ? 'No encontramos propiedades que coincidan con esos criterios. Prueba con otra zona o presupuesto.'
+          ? 'No encontramos propiedades con estos filtros.'
           : `Encontramos ${result.resultados.length} propiedades: ${result.resultados.slice(0, 3).map((item) => item.titulo).join(', ')}.`;
-      setMessages(prev => [...prev, { id: crypto.randomUUID(), text: reply, sender: 'bot' }]);
+      const message = [result.interpretacion, reply].filter(Boolean).join('\n');
+      setMessages(prev => [...prev, { id: crypto.randomUUID(), text: message, sender: 'bot', query: text }]);
     } catch {
       setMessages(prev => [...prev, { id: crypto.randomUUID(), text: 'No pudimos procesar tu consulta. Inténtalo de nuevo.', sender: 'bot' }]);
     } finally {
@@ -102,7 +105,7 @@ export const ChatbotPanel: React.FC<ChatbotPanelProps> = ({ onClose, hideCloseBu
       </div>
 
       {/* ERROR OR EMPTY STATE */}
-      {(publicCatalog.isError || (publicCatalog.isSuccess && publicCatalog.data.items.length === 0)) && (
+      {!hasStarted && (publicCatalog.isError || (publicCatalog.isSuccess && publicCatalog.data.items.length === 0)) && (
         <div className="flex-1 flex flex-col p-6">
           <EmptyState
             className="w-full h-full"
@@ -153,7 +156,19 @@ export const ChatbotPanel: React.FC<ChatbotPanelProps> = ({ onClose, hideCloseBu
                     ? 'bg-white dark:bg-inmo-darkcard border border-gray-100 dark:border-inmo-darktertiary text-inmo-secondary dark:text-white rounded-tl-none'
                     : 'bg-inmo-accent text-white rounded-tr-none'
                 }`}>
-                  <p className="font-inter text-sm leading-relaxed">{msg.text}</p>
+                  <p className="font-inter text-sm leading-relaxed whitespace-pre-line">{msg.text}</p>
+                  {msg.query && idx === lastBotIndex && (
+                    <button
+                      type="button"
+                      className="mt-2 text-xs font-semibold text-inmo-accent hover:underline"
+                      onClick={() => {
+                        setInputValue(msg.query ?? '');
+                        inputRef.current?.focus();
+                      }}
+                    >
+                      Editar búsqueda
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -210,9 +225,11 @@ export const ChatbotPanel: React.FC<ChatbotPanelProps> = ({ onClose, hideCloseBu
 
           <div className="relative z-10">
             <Input
+              ref={inputRef}
               type="text"
               aria-label="Consulta al asistente"
               value={inputValue}
+              maxLength={1000}
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && void handleSend()}
               placeholder="Pregunta a INMO AI..."
